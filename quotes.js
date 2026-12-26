@@ -1,5 +1,5 @@
 // Only anonymous, CORS-readable HTTPS responses. All remote strings are treated as data.
-import {INDEX,ZONE,TZ,currencyOf,isIndex,localDay,marketOf,sentiment,validDate,validSymbol} from './domain.js'
+import {INDEX,ZONE,TZ,isShanghai,currencyOf,isIndex,localDay,marketOf,sentiment,validDate,validSymbol} from './domain.js'
 
 const QQ='腾讯行情',EM='东方财富',CG='CoinGecko',delay='延迟未知'
 const instruments={SHCOMP:'sh000001',SZCOMP:'sz399001',CHINEXT:'sz399006',HSI:'hkHSI',DJI:'us.DJI',IXIC:'us.IXIC'}
@@ -121,7 +121,7 @@ function metadata(data,source,market){
 function qqCode(s){
   assert(validSymbol(s))
   if(isIndex(s))return instruments[s]||null
-  if(marketOf(s)==='CN')return (s.startsWith('6')?'sh':'sz')+s
+  if(marketOf(s)==='CN')return (isShanghai(s)?'sh':'sz')+s
   return (marketOf(s)==='HK'?'hk':'us')+s
 }
 // Read just the quoted fields from the response. Never insert the response in the DOM.

@@ -1,10 +1,12 @@
 import {
-  INDEX,UNIVERSE,NAMES,ZONE,MARKETS,signOf,normalize,validSymbol,marketOf,currencyOf,isIndex,
+  INDEX,UNIVERSE,NAMES,ZONE,MARKETS,isShanghai,signOf,normalize,validSymbol,marketOf,currencyOf,isIndex,
   nameOf,codeOf,localDay,finite,pos,checkLot,portfolio,buildCurve,sentiment,candles,validAlert,evaluateAlert
 } from './domain.js'
 import {gauge,spark,chartShell,drawChart} from './charts.js'
 import {resolveSource,MOCK,MOCK_DATE} from './providers.js'
 import {setPublicAccess} from './quotes.js'
+import {createDesk} from './watch-ui.js'
+import {GROUPS,LIMIT} from './watch.js'
 
 const $=s=>document.querySelector(s)
 const main=$('#main'),sheet=$('#sheet')
@@ -17,6 +19,7 @@ const tone=v=>finite(v)?v>0?'rise':v<0?'fall':'':''
 const stamp=(s,date=true)=>typeof s==='string'&&s?html((date?s.slice(0,19):s.slice(0,4)===String(new Date().getFullYear())?s.slice(5,16):s.slice(0,16)).replace('T',' ')):'时间不可用'
 const checked=t=>t?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date(t)):'—'
 const glyphs={
+  importFile:'M13 3H5v18h14V9l-6-6v6h6M2 14h11m-4-4 4 4-4 4',
   home:'M3 10 12 3l9 7v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2Z',
   quotes:'M3 4v16h18M7 14l4-5 4 3 6-7M17 5h4v4',
   k:'M6 3v4m0 10v4M3.5 7h5v10h-5ZM17 3v8m0 7v3m-2.5-10h5v7h-5Z',
@@ -78,11 +81,10 @@ const quote=s=>state.quotes[s]
 const label=s=>html(nameOf(s,state.quotes))
 const hide=x=>state.hidden?'••••':x
 const currentBook=()=>portfolio(state.lots,state.quotes,state.currency)
-const storeWatch=()=>write(prefix()+'watch',state.watch)
 const storeAlerts=()=>write(prefix()+'alerts',state.alerts)
 const safeList=(value,valid,max)=>Array.isArray(value)?value.filter(valid).slice(0,max):[]
 function loadLocal(){
-  state.watch=safeList(read(prefix()+'watch',defaults),validSymbol,32)
+  desk.load(safeList(read(prefix()+'watch',defaults),validSymbol,LIMIT))
   state.alerts=safeList(read(prefix()+'alerts',[]),a=>validAlert(a)&&validId(a.id)&&typeof a.enabled==='boolean'&&validEvent(a.last)&&validEvent(a.observed)&&(a.value==null||finite(a.value))&&(a.hit==null||typeof a.hit==='boolean'),24)
   state.lots=mock()?provider().broker.readHoldings():safeList(read('real.lots',[]),l=>l&&validId(l.id)&&!checkLot(l)&&(l.type!=='quote'||l.end==null&&l.mark==null),40)
   state.currency=state.lots.some(l=>currencyOf(l.symbol)===state.currency)?state.currency:currencyOf(state.lots[0]?.symbol||'600519')
@@ -95,7 +97,7 @@ function toast(message){
 }
 function sessionFor(symbol){
   const market=marketOf(symbol)
-  const key=market==='CN'?(symbol.startsWith('6')||symbol==='SHCOMP'?'SH':'SZ'):market
+  const key=market==='CN'?(isShanghai(symbol)?'SH':'SZ'):market
   const v=state.sessions?.venues?.[key]
   return v?{...v,asOf:state.sessions.asOf}:null
 }
@@ -209,21 +211,23 @@ function favoriteButton(s){
   return ib('star',(saved?'移出自选 ':'加入自选 ')+s,'watch',s,saved?'saved':'')
 }
 function quoteRow(s,compact=true,i=0){
-  const q=quote(s), cls=tone(q?.change)
+  const q=quote(s), cls=tone(q?.change),row=desk.record(s),waiting=desk.unqueried(s)
+  const kind=row?.imported?GROUPS[row.group]:MARKETS[marketOf(s)]
+  const title=row?.imported&&row.name?html(row.name):label(s)
   return `<div class="quote-row ${compact?'compact':'full'}" style="--n:${Math.min(i,7)}">
     ${compact?'':favoriteButton(s)}
     <button class="quote-info" ${action('go-k',s)}>
-      <span class="symbol-cell"><strong>${label(s)}</strong><small><em>${MARKETS[marketOf(s)]}</em> ${codeOf(s)}</small></span>
-      ${compact?'':`<span class="wide-only"><b>${venue(s)}</b><small>${html(q?.source||'数据不可用')} · ${html(q?.delay||'—')}</small></span>`}
-      <span class="quote-price"><b class="number">${num(q?.price)}</b><small>${q?dateTime(q):state.loading?'读取中':'数据不可用'}</small></span>
+      <span class="symbol-cell"><strong>${title}</strong><small><em>${kind}</em> ${codeOf(s)}</small></span>
+      ${compact?'':`<span class="wide-only"><b>${venue(s)}</b><small>${waiting?'本地自选 · 按需查询':html(q?.source||'数据不可用')+' · '+html(q?.delay||'—')}</small></span>`}
+      <span class="quote-price"><b class="number">${num(q?.price)}</b><small>${q?dateTime(q):waiting?'未查询':state.loading?'读取中':'数据不可用'}</small></span>
       <span class="pct-cell ${cls}">${pct(q?.change)}</span>
-      ${compact?'':`<small class="narrow-only">${q?html(q.source)+' · '+html(q.delay)+' · '+venue(s):'数据不可用'}</small>`}
+      ${compact?'':`<small class="narrow-only">${q?html(q.source)+' · '+html(q.delay)+' · '+venue(s):waiting?'本地自选 · 按需查询':'数据不可用'}</small>`}
     </button>${compact?'':ib('alerts','为 '+s+' 设置预警','alert',s,'wide-only')}
   </div>`
 }
 function watchCard(title='我的自选',max=5){
-  return `<section class="card watch-card">${head(title,link('全部','page','quotes'),`<span class="tag">${state.watch.length}</span>`)}
-    <div class="row-list">${state.watch.slice(0,max).map((s,i)=>quoteRow(s,true,i)).join('')||placeholder('star','自选列表为空','按代码或名称搜索标的',btn('添加自选','search','','secondary','plus'))}</div>
+  return `<section class="card watch-card">${head(title,link('全部','page','quotes'),`<span class="tag">${desk.total()}</span>`)}
+    <div class="row-list">${desk.top(max)||placeholder('star','自选列表为空','按代码或名称搜索标的',btn('添加自选','search','','secondary','plus'))}</div>
     <div class="source">${link('行情来源与延迟','sources')}</div></section>`
 }
 function placeholder(key,title,body,ctrl=''){
@@ -235,21 +239,6 @@ function home(){
     <div class="home-grid">${moodCard()}${overview()}${indexChart()}${watchCard()}</div>
     <div class="attribution">${mock()?MOCK:'腾讯行情、东方财富与 CoinGecko · 延迟未知'}。行情时间按市场当地标注，市场状态单独读取。${link('查看详情','sources')}</div>`
 }
-function quotesPage(){
-  const f=state.filter
-  const symbols=f==='global'?UNIVERSE.slice():state.watch.filter(s=>f==='fav'||marketOf(s)===f)
-  if(state.sort!=='default')symbols.sort((a,b)=>{
-    const x=quote(a)?.change,y=quote(b)?.change
-    return !finite(x)?1:!finite(y)?-1:(x-y)*(state.sort==='asc'?1:-1)
-  })
-  return sectionTitle('行情','点选标的查看 K 线，星标管理自选。',btn('搜索标的','search','','primary','search'))+
-   `<section class="card quotes-table"><div class="table-toolbar">
-      ${tabs([['fav','自选'],['CN','沪深'],['US','美股'],['HK','港股'],['global','全球']],f,'filter','flat')}
-      ${btn(state.sort==='default'?'涨跌幅':state.sort==='desc'?'涨幅优先':'跌幅优先','sort','','subtle','sort')}
-   </div><div class="row-list">${symbols.map((s,i)=>quoteRow(s,false,i)).join('')||placeholder('star','此分组暂无标的','添加自选后可按市场筛选',btn('搜索添加','search','','secondary','plus'))}</div>
-   <div class="source">${mock()?MOCK:'本机自选 · 涨跌幅相对前收或来源参考值，加密资产为近 24 小时 · 时间为各市场当地时间'}${link('来源详情','sources')}</div></section>`
-}
-
 function kPage(){
   const s=state.active,q=quote(s),intra=state.period==='intraday', b=getBars(s,intra?'intraday':'day')
   const rows=b?.rows?(intra?b.rows:candles(b.rows,state.period)):[]
@@ -411,12 +400,13 @@ function profilePage(){
         <div class="provider"><div><strong>盈立 uSMART HK</strong><small>仅限本地模拟 · 无真实连接</small></div><span class="status ${mock()?'demo-chip':''}">${mock()?'本地模拟':'仅 Mock'}</span></div>
         <div class="note">${icon('info',16)}<span>${mock()?'仅演示本地合成行情、持仓与资产。':'使用免费公开行情和手填持仓。模拟示例独立存放。'}</span></div>
         <div class="cta">${mock()?btn('退出模拟','mode','public','primary'):btn('启用 Mock 模拟','demo','','secondary','play')}${link('模拟说明','broker')}</div>
-      </section><section class="card about">${head('关于见微')}<p>见微 · 网页版</p><p>红涨绿跌。公开行情可能延迟、中断或被修订。仅供分析，不构成投资建议。本应用无交易功能。</p></section></div>
+      </section><section class="card about">${head('关于见微')}<p>见微 · 本地自选扩容版</p><p>红涨绿跌。公开行情可能延迟、中断或被修订。仅供分析，不构成投资建议。本应用无交易功能。</p></section></div>
     </div>`
 }
 function render(){
   const scroller=$('#ticker-run'),left=scroller?.scrollLeft||0
   const prevFocus=document.activeElement
+  const findInput=prevFocus?.matches('#watch-find input')?[prevFocus.value,prevFocus.selectionStart,prevFocus.selectionEnd]:null
   const restore=!sheet.open&&prevFocus?.dataset?.do?[prevFocus.dataset.do,prevFocus.dataset.val]:null
   cleanups.forEach(f=>f());cleanups=[];jobs=[]
   document.body.classList.toggle('simulation',mock())
@@ -424,8 +414,11 @@ function render(){
   document.title=`${mock()?'[模拟] ':''}${pages[state.page]} · 见微`
   topBar()
   main.className='shell page-'+state.page
-  main.innerHTML=({home,quotes:quotesPage,k:kPage,positions:positionsPage,alerts:alertsPage,profile:profilePage})[state.page]()
+  main.innerHTML=({home,quotes:desk.view,k:kPage,positions:positionsPage,alerts:alertsPage,profile:profilePage})[state.page]()
   if($('#ticker-run'))$('#ticker-run').scrollLeft=left
+  if(findInput&&$('#watch-find input')){
+    const input=$('#watch-find input');input.value=findInput[0];input.focus({preventScroll:true});input.setSelectionRange(findInput[1],findInput[2])
+  }
   if(restore)Array.from(document.querySelectorAll('[data-do]')).find(el=>el.dataset.do===restore[0]&&el.dataset.val===restore[1]&&el.offsetWidth)?.focus({preventScroll:true})
   cleanups=jobs.map(job=>job())
 }
@@ -469,7 +462,7 @@ function sourceDetails(){
     <h3>市场状态</h3><div class="text-list">${[['SHCOMP','沪市'],['SZCOMP','深市'],['HSI','港股'],['IXIC','美股']].map(([s,n])=>`<div><b>${n}</b><span>${venue(s)}</span></div>`).join('')}</div>
     <p>${sourceLine(sessions,true)}。其他市场无可靠状态时标为未知。</p>
     <h3>沪深情绪</h3><p>${sourceLine(state.breadth,true)} ${link('查看原值','formula')}</p>
-    <h3>行情快照</h3><div class="snapshot">${symbolsToFetch().map(s=>{
+    <h3>行情快照</h3><div class="snapshot">${[...new Set([...symbolsToFetch(),...desk.recent()])].map(s=>{
       const q=quote(s)
       return `<div><b>${label(s)} <small>${codeOf(s)}</small></b><span>${num(q?.price)}</span>
         <small>${q?sourceLine(q,true):(mock()?MOCK:quoteProvider(s))+' · 数据不可用'}${q?' · 北京 '+checked(q.checkedAt)+' 获取':''}</small></div>`}).join('')}</div></div>`,true)
@@ -485,6 +478,7 @@ function basis(){
 }
 function installInfo(){
   modal('添加到主屏幕',`<div class="copy"><p class="result">当前离线壳 · ${html(state.sw)}</p>
+    <p>本地扩容版与线上版的记录相互独立。手机通过局域网 HTTP 访问时不支持离线壳，请在可信网络中保持电脑服务运行。</p>
     <h3>iPhone</h3><p>用 Safari 打开本页，点“共享”，选择“添加到主屏幕”。若显示“作为网页 App 打开”，请开启后点“添加”。入口因系统版本而异。</p>
     <h3>电脑和其他手机</h3><p>在浏览器菜单选择“安装应用”或“添加到主屏幕”。若没有该选项，可将本页加入书签。</p>
     <h3>离线使用</h3><p>首次请联网打开，等离线壳就绪。离线可以打开页面、管理手填记录和查看模拟示例。公开行情需要联网，关闭页面后不会在后台提醒。</p>
@@ -516,7 +510,7 @@ function searchDialog(){
 function matches(term){
   const key=normalize(term)
   const common=[...new Set([...state.watch,...Object.keys(NAMES),...UNIVERSE])]
-  const found=common.filter(s=>s.includes(key)||codeOf(s).includes(key)||nameOf(s,state.quotes).toUpperCase().includes(key))
+  const found=common.filter(s=>s.includes(key)||codeOf(s).includes(key)||nameOf(s,state.quotes).toUpperCase().includes(key)||desk.record(s)?.name.toUpperCase().includes(key))
   if(key&&validSymbol(key)&&!found.includes(key))found.unshift(key)
   if(found.includes(key))found.sort((a,b)=>a===key?-1:b===key?1:0)
   return found
@@ -524,7 +518,7 @@ function matches(term){
 function updateResults(term){
   const list=matches(term)
   $('#results').innerHTML=list.slice(0,14).map(s=>`<div class="search-item">
-    <button type="button" class="lot-label" ${action('go-k',s)}><strong>${label(s)}</strong><small>${codeOf(s)} · ${MARKETS[marketOf(s)]} ${quote(s)?' · '+num(quote(s).price):''}</small></button>
+    <button type="button" class="lot-label" ${action('go-k',s)}><strong>${html(desk.record(s)?.name||nameOf(s,state.quotes))}</strong><small>${codeOf(s)} · ${MARKETS[marketOf(s)]} ${quote(s)?' · '+num(quote(s).price):''}</small></button>
     ${favoriteButton(s)}${ib('right','打开 '+s,'go-k',s)}</div>`).join('')||'<p>未找到匹配，请输入完整股票代码。</p>'
 }
 const inputNumber=(key,title,value,options='')=>`<label>${title}<input type="number" name="${key}" inputmode="decimal" required step="0.000001" value="${html(value)}" ${options}></label>`
@@ -634,20 +628,6 @@ sheet.addEventListener('click',e=>{
   const box=sheet.getBoundingClientRect()
   if(e.clientX<box.left||e.clientX>box.right||e.clientY<box.top||e.clientY>box.bottom)dismiss()
 })
-function toggleWatch(s){
-  if(!validSymbol(s))return
-  if(state.watch.includes(s)){
-    state.watch=state.watch.filter(x=>x!==s)
-    toast('已移出自选')
-  }else{
-    if(state.watch.length>=32)return toast('最多添加 32 个自选')
-    state.watch=[s,...state.watch]
-    toast('已加入自选')
-  }
-  storeWatch();render()
-  if($('#results'))updateResults($('#search-form').elements.term.value)
-  if(!quote(s))refresh()
-}
 function openSymbol(s){
   if(!validSymbol(s))return
   state.active=s;state.period=marketOf(s)==='CRYPTO'?'intraday':'day'
@@ -663,13 +643,16 @@ function setMode(mode){
   dismiss();render();refresh()
   toast(mock()?'已切换至合成示例':'已回到公开行情和手填持仓')
 }
+const desk=createDesk({state,main,sheet,modal,dismiss,toast,render,btn,ib,icon,link,html,action,tabs,
+  sectionTitle,quoteRow,placeholder,provider,mock,storagePrefix,refresh,updateResults})
 const controls={
+  ...desk.handlers,
   page:nav,refresh:()=>refresh(true),search:searchDialog,formula,sources:sourceDetails,
   install:installInfo,basis,broker:brokerInfo,dismiss,demo:switchDemo,mode:setMode,'history-sources':historySources,
   ticker:v=>{const scroller=$('#ticker-run');scroller.scrollBy({left:Number(v)*scroller.clientWidth*.8,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})},
   index:s=>{state.index=s;if(marketOf(s)==='CRYPTO')state.indexPeriod='intraday';render();needSeries();if(innerWidth<900) $('.index-chart').scrollIntoView({block:'center',behavior:'instant'})},
   'index-period':v=>{state.indexPeriod=v;render();needSeries()},
-  'go-k':openSymbol,watch:toggleWatch,filter:v=>{state.filter=v;render()},
+  'go-k':openSymbol,watch:desk.toggle,
   sort:()=>{state.sort={default:'desc',desc:'asc',asc:'default'}[state.sort];render()},
   period:v=>{state.period=v;render();needSeries()},
   limit:v=>{state.limit=Number(v);render()},
@@ -698,11 +681,11 @@ document.addEventListener('click',e=>{
 window.addEventListener('popstate',()=>nav(route(),true))
 
 function symbolsToFetch(){
-  return [...new Set([...UNIVERSE,...state.watch,state.active,state.index,
+  return [...new Set([...UNIVERSE,...desk.ordinary(),...(state.page==='k'?[state.active]:[]),state.index,
     ...state.lots.filter(l=>l.type==='quote').map(l=>l.symbol),...state.alerts.filter(a=>a.enabled).map(a=>a.symbol)])]
 }
 function checkAlerts(){
-  const fired=[]
+  const fired=[],prior=state.alerts
   state.alerts=state.alerts.map(rule=>{
     const verdict=evaluateAlert(rule,quote(rule.symbol),{visible:document.visibilityState==='visible',
       online:state.network||mock(),session:sessionFor(rule.symbol),mock:mock()})
@@ -710,7 +693,7 @@ function checkAlerts(){
     if(verdict.fired)fired.push(verdict.rule)
     return verdict.rule
   })
-  if(state.alerts.length)storeAlerts()
+  if(state.alerts.some((rule,n)=>rule!==prior[n]))storeAlerts()
   if(fired.length){
     const first=fired[0]
     toast(first.symbol+' '+(first.field==='price'?'价格':'涨跌幅')+num(first.value)+(first.field==='change'?'%':'')+
@@ -788,6 +771,7 @@ async function refresh(manual=false){
   const load=group=>use(()=>feed.readQuotes(group),data=>{
     for(const s of group){
       const item=data.items?.[s]
+      desk.remember(s)
       if(item?.symbol===s&&pos(item.price)&&finite(Date.parse(item.asOf))&&item.source&&!!item.mock===mock())state.quotes[s]=item
       else delete state.quotes[s]
     }

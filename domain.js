@@ -20,7 +20,9 @@ export const CURRENCY={CN:'CNY',HK:'HKD',US:'USD',JP:'JPY',KR:'KRW',FUT:'USD',CR
 export const signOf={CNY:'¥',HKD:'HK$',USD:'$',JPY:'¥',KRW:'₩'}
 export const isIndex=s=>Object.hasOwn(INDEX,s)
 export const normalize=s=>String(s??'').toUpperCase().trim().replace(/^(SH|SZ)(?=\d{6}$)|^HK(?=\d{5}$)/,'')
-export const validSymbol=s=>typeof s==='string' && (isIndex(s)||/^(?:[036]\d{5}|\d{5}|[A-Z]{1,6}(?:\.[A-Z])?)$/.test(s))
+export const exchangeETF=s=>typeof s==='string'&&/^(?:159|51[01235678]|52[0123]|530|56[0-3]|58[89])\d{3}$/.test(s)
+export const isShanghai=s=>s==='SHCOMP'||/^[56]\d{5}$/.test(s)
+export const validSymbol=s=>typeof s==='string' && (isIndex(s)||exchangeETF(s)||/^(?:[036]\d{5}|\d{5}|[A-Z]{1,6}(?:\.[A-Z])?)$/.test(s))
 export const marketOf=s=>isIndex(s)?INDEX[s][1]:/^\d{6}$/.test(s)?'CN':/^\d{5}$/.test(s)?'HK':'US'
 export const nameOf=(s,quotes={})=>INDEX[s]?.[0]||quotes[s]?.name||NAMES[s]||s
 export const codeOf=s=>INDEX[s]?.[2]||s

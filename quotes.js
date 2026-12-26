@@ -2,7 +2,7 @@
 import {INDEX,ZONE,TZ,isShanghai,currencyOf,isIndex,localDay,marketOf,sentiment,validDate,validSymbol} from './domain.js'
 
 const QQ='腾讯行情',EM='东方财富',CG='CoinGecko',delay='延迟未知'
-const instruments={SHCOMP:'sh000001',SZCOMP:'sz399001',CHINEXT:'sz399006',HSI:'hkHSI',DJI:'us.DJI',IXIC:'us.IXIC'}
+const instruments={SHCOMP:'sh000001',STAR50:'sh000688',SZCOMP:'sz399001',CHINEXT:'sz399006',HSI:'hkHSI',DJI:'us.DJI',IXIC:'us.IXIC'}
 const overseas={N225:'100.N225',KOSPI:'100.KS11',GOLD:'101.GC00Y',WTI:'102.CL00Y'}
 const coins={BTC:'bitcoin',ETH:'ethereum'}
 const origins=new Set(['https://qt.gtimg.cn','https://web.ifzq.gtimg.cn','https://push2.eastmoney.com',
@@ -121,6 +121,7 @@ function metadata(data,source,market){
 function qqCode(s){
   assert(validSymbol(s))
   if(isIndex(s))return instruments[s]||null
+  if(s==='BRNOW')return null
   if(marketOf(s)==='CN')return (isShanghai(s)?'sh':'sz')+s
   return (marketOf(s)==='HK'?'hk':'us')+s
 }

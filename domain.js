@@ -1,13 +1,13 @@
 // No DOM, storage or network. Inputs and date alignment are explicit for testing.
 export const INDEX = {
   SHCOMP:['上证指数','CN','000001.SH'], SZCOMP:['深证成指','CN','399001.SZ'],
-  CHINEXT:['创业板指','CN','399006.SZ'], HSI:['恒生指数','HK','HSI'],
+  STAR50:['科创50','CN','000688.SH'], CHINEXT:['创业板指','CN','399006.SZ'], HSI:['恒生指数','HK','HSI'],
   N225:['日经 225','JP','N225'], KOSPI:['韩国综合','KR','KOSPI'],
   DJI:['道琼斯','US','DJI'], IXIC:['纳斯达克','US','IXIC'],
   GOLD:['纽约黄金','FUT','GC'], WTI:['WTI 原油','FUT','CL'],
   BTC:['比特币','CRYPTO','BTC/USD'], ETH:['以太坊','CRYPTO','ETH/USD']
 }
-export const UNIVERSE=Object.keys(INDEX)
+export const UNIVERSE=Object.keys(INDEX).filter(s=>s!=='STAR50')
 export const NAMES={
   '600519':'贵州茅台','601318':'中国平安','300750':'宁德时代','600036':'招商银行','000001':'平安银行',
   '000858':'五粮液','600900':'长江电力', '002594':'比亚迪','00700':'腾讯控股','09988':'阿里巴巴',
@@ -21,7 +21,7 @@ export const signOf={CNY:'¥',HKD:'HK$',USD:'$',JPY:'¥',KRW:'₩'}
 export const isIndex=s=>Object.hasOwn(INDEX,s)
 export const normalize=s=>String(s??'').toUpperCase().trim().replace(/^(SH|SZ)(?=\d{6}$)|^HK(?=\d{5}$)/,'')
 export const exchangeETF=s=>typeof s==='string'&&/^(?:159|51[01235678]|52[0123]|530|56[0-3]|58[89])\d{3}$/.test(s)
-export const isShanghai=s=>s==='SHCOMP'||/^[56]\d{5}$/.test(s)
+export const isShanghai=s=>s==='SHCOMP'||s==='STAR50'||/^[56]\d{5}$/.test(s)
 export const validSymbol=s=>typeof s==='string' && (isIndex(s)||exchangeETF(s)||/^(?:[036]\d{5}|\d{5}|[A-Z]{1,6}(?:\.[A-Z])?)$/.test(s))
 export const marketOf=s=>isIndex(s)?INDEX[s][1]:/^\d{6}$/.test(s)?'CN':/^\d{5}$/.test(s)?'HK':'US'
 export const nameOf=(s,quotes={})=>INDEX[s]?.[0]||quotes[s]?.name||NAMES[s]||s

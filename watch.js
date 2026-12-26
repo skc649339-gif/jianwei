@@ -1,15 +1,17 @@
 // Local parsing only. No files, storage or network are accessed in this module.
 import {INDEX,NAMES,validSymbol,marketOf,isIndex,exchangeETF} from './domain.js'
+import {DEFAULT_LIST} from './default-list.js'
 
 export const LIMIT=2000, BATCH_LIMIT=2000, TEXT_LIMIT=524288, PAGE=20
 export const GROUPS={sh:'沪市主板',sz:'深市主板',star:'科创板',gem:'创业板',bj:'北交所 / 新三板',
-  hk:'港股',us:'美股',etf:'ETF',fund:'基金 / LOF',index:'指数',sector:'板块',future:'期货',bond:'债券',coin:'加密资产',other:'其他待核'}
+  hk:'港股',us:'美股',leveraged:'杠杆 ETF',etf:'ETF',fund:'基金 / LOF',index:'指数',sector:'板块',future:'期货',bond:'债券',coin:'加密资产',other:'其他待核'}
 const norm=s=>String(s??'').normalize('NFKC').trim()
 const upper=s=>norm(s).toUpperCase()
 const compact=s=>upper(s).replace(/\s+/g,'')
 const codes={
   SHCOMP:'上证指数|上证综指|上证综合指数|上证|沪指|000001.SH|SH000001|1A0001|^SSEC|SSEC|SSECOMP',
   SZCOMP:'深证成指|深成指|深证成份指数|深证成份|深证成分指数|399001|SZ399001|399001.SZ',
+  STAR50:'科创50|科创50指数|上证科创板50成份指数|1B0688|SH000688|000688.SH|000688.SS',
   CHINEXT:'创业板指|创业板指数|创业板|399006|399006.SZ|SZ399006',
   HSI:'恒生指数|恒指|恒生|^HSI|HKHSI|HSI.HK',IXIC:'纳斯达克|纳指|纳斯达克综合指数|纳斯达克综指|纳斯达克指数|^IXIC|.IXIC|US.IXIC',
   DJI:'道指|道琼斯|道琼斯指数|道琼斯工业平均指数|^DJI|.DJI|US.DJI|DJIA',
@@ -19,7 +21,7 @@ const codes={
 const aliases=new Map(Object.entries(codes).flatMap(([s,t])=>[s,...t.split('|')].map(k=>[compact(k),s])))
 const knownOther={
   '000300':'沪深300|沪深300指数|CSI300|SH000300|000300.SH|399300|399300.SZ|SZ399300','000905':'中证500|中证500指数|CSI500','000852':'中证1000|中证1000指数|CSI1000',
-  '000016':'上证50|上证50指数','000688':'科创50|科创50指数','000985':'中证全指','399106':'深证综指|深证综合指数',
+  '000016':'上证50|上证50指数','000985':'中证全指','399106':'深证综指|深证综合指数',
   '899050':'北证50|北证50指数','HSTECH':'恒生科技|恒生科技指数','SPX':'标普500|标普500指数|^GSPC|GSPC|SP500|S&P500|.SPX|^SPX','NDX':'纳斯达克100|纳指100|^NDX|.NDX|纳斯达克100指数'
 }
 const more=new Map(Object.entries(knownOther).flatMap(([k,n])=>[...n.split('|'),...(/^\d/.test(k)?[]:[k])].map(n=>[n,k])))
@@ -27,7 +29,8 @@ for(const k of Object.keys(knownOther)){
   if(k.startsWith('000'))for(const spelling of ['SH'+k,k+'.SH',k+'.SS'])more.set(spelling,k)
 }
 const knownUsETF=new Set('SPY QQQ QQQM IWM DIA VOO VTI GLD TLT ARKK SOXX SMH VGT IVV EEM SCHD'.split(' '))
-const ordinaryUs=new Set('GOOG NVDA TSLA AAPL AMZN MSFT AMD TSM BRK.B GOOGL META INTC NFLX AVGO DIS ORCL COIN PLTR BABA PDD JD BIDU NIO PYPL IBM JPM UNH'.split(' '))
+const leveraged=new Set(['YANG','WTID'])
+const ordinaryUs=new Set('MU KO SNDK LITE GOOG NVDA TSLA AAPL AMZN MSFT AMD TSM BRK.B GOOGL META INTC NFLX AVGO DIS ORCL COIN PLTR BABA PDD JD BIDU NIO PYPL IBM JPM UNH'.split(' '))
 const markets={SH:'SH',SS:'SH',SSE:'SH',XSHG:'SH',沪:'SH',沪市:'SH',上海:'SH',上交所:'SH',沪A:'SH',
   SZ:'SZ',SZSE:'SZ',XSHE:'SZ',深:'SZ',深圳:'SZ',深市:'SZ',深交所:'SZ',深A:'SZ',
   HK:'HK',HKEX:'HK',港股:'HK',香港:'HK',US:'US',NASDAQ:'US',NYSE:'US',美股:'US',OQ:'US',N:'US',
@@ -59,7 +62,7 @@ const instrumentGroup=s=>s==='BTC'||s==='ETH'?'coin':s==='GOLD'||s==='WTI'?'futu
 export function legacyItem(s){
   if(!validSymbol(s))throw Error('原有自选代码无法核对')
   const market=marketOf(s)
-  const group=isIndex(s)?instrumentGroup(s):market==='US'?(knownUsETF.has(s)?'etf':'us'):market==='HK'?'hk':exchangeETF(s)?'etf':shareGroup(s)
+  const group=isIndex(s)?instrumentGroup(s):market==='US'?(leveraged.has(s)?'leveraged':knownUsETF.has(s)?'etf':'us'):market==='HK'?'hk':exchangeETF(s)?'etf':shareGroup(s)
   return {key:'q:'+s,code:s,name:INDEX[s]?.[0]||NAMES[s]||'',market,group,symbol:s,reason:'',imported:false}
 }
 export function identify(raw,name='',market='',type=''){
@@ -80,9 +83,9 @@ export function identify(raw,name='',market='',type=''){
     (loc&&!['SH','SZ','BJ','OF','THS'].includes(loc)||!loc&&(/^[A-Z]{1,6}$/.test(code)&&!['SHCOMP','SZCOMP'].includes(code)||/^\d{5}$/.test(code))))return pending('other',clash)
   if(loc==='THS'||/^88\d{4}$/.test(code)||/^BK\d{3,6}$/.test(code)||looksBoard.test(description))
     return pending('sector','板块代码不作为股票查询',original,'CN','sector:'+code)
-  if(loc==='FUT'||(!aliases.has(code)&&!more.has(code)&&looksFuture.test(code))||looksFuture.test(description)||/(?:主力|主连|连续)$/.test(label))
+  if(code==='GC0W'||code==='BRNOW'||loc==='FUT'||(!aliases.has(code)&&!more.has(code)&&looksFuture.test(code))||looksFuture.test(description)||/(?:主力|主连|连续)$/.test(label))
     return pending('future','未接入该期货合约',original,'FUT')
-  if(loc==='OF'||/联接|场外/.test(description))return pending('fund',noFeed,original,'CN')
+  if(code==='160422'||loc==='OF'||/联接|场外/.test(description))return pending('fund',noFeed,original,'CN')
   if(/可转债|转债|债券$/.test(description.trim())||/^(?:11[03-8]|12[378])\d{3}$/.test(code))return pending('bond',noFeed,original,'CN')
   const fund=looksFund.test(description)||/^(?:15[0-8]|16\d|50[0-9]|519)\d{3}$/.test(code)
   const etf=/ETF|交易型开放式/.test(description)||exchangeETF(code)||knownUsETF.has(code)
@@ -94,12 +97,14 @@ export function identify(raw,name='',market='',type=''){
     }
     return pending(fund&&!/ETF/.test(description)?'fund':'etf',noFeed,original,'CN')
   }
-  const fromTitle=aliases.get(label), alias=aliases.get(original)||aliases.get(code)
+  const fromTitle=aliases.get(label), alias=aliases.get(original)||aliases.get(code)||
+    (code==='000688'&&(loc==='SH'||!loc&&fromTitle==='STAR50')?'STAR50':null)
   if(alias){
+    if(alias==='STAR50'&&/股票|个股|STOCK/.test(kind))return pending('other',clash)
     if(code==='000001'&&(label==='平安银行'||/股票|个股|STOCK/.test(kind)))return pending('other',clash)
     if((kind==='ETF'||kind==='基金')&&!['GOLD','WTI'].includes(alias))return pending('other',clash)
     const target=marketOf(alias)
-    const required={SHCOMP:'SH',SZCOMP:'SZ',CHINEXT:'SZ'}[alias]||target
+    const required={SHCOMP:'SH',STAR50:'SH',SZCOMP:'SZ',CHINEXT:'SZ'}[alias]||target
     if(loc&&required!==loc||fromTitle&&fromTitle!==alias||more.has(label))return pending('index',clash)
     return index(alias)
   }
@@ -128,13 +133,14 @@ export function identify(raw,name='',market='',type=''){
   if(loc==='US'||!loc&&/^[A-Z]{1,6}(?:\.[A-Z])?$/.test(code)){
     if(!/^[A-Z]{1,6}(?:\.[A-Z])?$/.test(code)||!loc&&/^(?:SH|HK|SZ|OF|BJ|BK|THS|FUND|US|ETF|LOF|CODE|NAME|SSE|FOREX|NA|NULL|NAN|ERROR|DAX|SPYIDX|NDX|VIX|CFFEX|SHFE|CME|NASDAQ|CNY|USD|EUR|JPY|XAUUSD|USDCNY)$/.test(code))
       return pending('other',noMarket)
+    if(leveraged.has(code))return quote(code,'leveraged')
     if((etf||fund)&&(ordinaryUs.has(code)||Object.hasOwn(NAMES,code)))return pending('other',clash)
     if(!loc&&/^(?:IF|IC|IM|IH|TF|TS|TL|RB|AU|AG|CU|RU|CF|SR|CL|GC|ES|NQ|YM|WT|NI|AL|ZN|PB|SN|FU|SC|JM|FG|TA|MA|OI|IO|HC|PP|EB|EG|LH|PG|AP|CJ|SA|UR|PF|JD|PK|SI|LC|BR|EC)$/.test(code))return pending('other','可能是期货或美股，请标明市场')
     if(!loc&&!ordinaryUs.has(code)&&!Object.hasOwn(NAMES,code)&&!knownUsETF.has(code))
       return pending('other','字母代码可能跨市场，请核对后加 US 前缀')
     return quote(code,etf?'etf':fund?'fund':'us')
   }
-  if(/^000\d{3}$/.test(code)&&!loc&&!/^(?:股票|个股|STOCK|A股)$/.test(kind)&&(code==='000001'&&label!=='平安银行'||Object.hasOwn(knownOther,code)))
+  if(/^000\d{3}$/.test(code)&&!loc&&!/^(?:股票|个股|STOCK|A股)$/.test(kind)&&(code==='000001'&&label!=='平安银行'||code==='000688'||Object.hasOwn(knownOther,code)))
     return pending('other','沪深可能同码，请加 SH 或 SZ 前缀',original,'CN')
   if(listedShares(code)){
     if(loc&&loc!==(code[0]==='6'?'SH':'SZ'))return pending('other',clash)
@@ -314,6 +320,8 @@ export function fromLegacy(symbols){
 function safeItem(i){
   if(!i||typeof i.group!=='string'||!Object.hasOwn(GROUPS,i.group)||typeof i.imported!=='boolean')return false
   if(!['key','name','market','code','reason'].every(k=>typeof i[k]==='string'&&i[k].length<=1300))return false
+  if(i.verifyName===true)return i.symbol===null&&i.preset===true&&i.imported&&i.code==='688825'&&
+    i.key==='q:'+i.code&&i.name==='有研新材'&&!!i.reason
   if(i.symbol==null)return i.symbol===null&&i.imported&&/^[pu]:/.test(i.key)&&!!i.reason
   return validSymbol(i.symbol)&&i.key==='q:'+i.symbol&&i.market===marketOf(i.symbol)&&!i.reason&&
     (!i.imported||i.code===i.symbol||isIndex(i.symbol)&&i.code===INDEX[i.symbol][2])
@@ -329,4 +337,36 @@ export function serialize(book){
   const json=JSON.stringify(book)
   if(json.length>1700000)throw Error('本地自选与原文占用过大，未写入，请缩小导入范围')
   return json
+}
+
+// Presets use the same local, on-demand path as imported rows, without an import archive.
+const skipReasons={
+  '688825':'清单名称与行情源返回的证券名称不一致。请核对代码和名称，当前暂停报价',
+  '881157':'同花顺证券板块没有已核对的同口径报价，不用证券 ETF 代替',
+  '886099':'同花顺 AI 智能体板块没有已核对的同口径报价',
+  GC0W:'未核实纽约金主连的同口径报价，不以其他合约代替',
+  BRNOW:'未核实布伦特原油主连的同口径报价，不以 WTI 或当月合约代替',
+  '160422':'场外联接基金未接入净值源，不使用场内 ETF 的成交价'
+}
+export const isSpecial=i=>['IXIC','STAR50','CHINEXT'].includes(i.symbol)||
+  (!i.symbol&&['881157','GC0W','BRNOW'].includes(i.code))
+export const originalCode=i=>i?.preset===true&&i.symbol==='STAR50'?'1B0688':
+  i?.preset===true&&i.symbol==='CHINEXT'?'399006':i?.code
+export const productGroup=i=>leveraged.has(i.symbol)?'leveraged':i.group
+export const leveragedInfo=s=>s==='YANG'?'杠杆 ETF · 反向 3×，每日重置':
+  s==='WTID'?'杠杆 ETF 组 · 反向 3× ETN（交易所交易票据）':''
+export function defaultBook(){
+  const items=DEFAULT_LIST.map(([code,name])=>{
+    const i=identify(code,name)
+    // Keep a name/code conflict local. It must not resolve to a different issuer.
+    if(code==='688825'&&name==='有研新材'){
+      i.symbol=null;i.verifyName=true
+    }
+    const skip=Object.hasOwn(skipReasons,code)
+    if(skip!==!i.symbol)throw Error('默认行情映射异常')
+    return {...i,preset:true,reason:skip?skipReasons[code]:''}
+  })
+  const book={v:2,items,holds:[],history:[]}
+  if(!validateBook(book))throw Error('默认自选校验失败')
+  return book
 }

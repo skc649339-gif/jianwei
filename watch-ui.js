@@ -1,4 +1,4 @@
-import {GROUPS,PAGE,LIMIT,TEXT_LIMIT,fromLegacy,legacyItem,validateBook,serialize,decodeText,prepare,project,resolveHold} from './watch.js'
+import {GROUPS,defaultBook,isSpecial,originalCode,productGroup,PAGE,LIMIT,TEXT_LIMIT,fromLegacy,legacyItem,validateBook,serialize,decodeText,prepare,project,resolveHold} from './watch.js'
 import {UNIVERSE,validSymbol,codeOf,nameOf,finite,pos} from './domain.js'
 
 const perPreview=10
@@ -23,7 +23,7 @@ export function createDesk(ui){
     state.watch=[...bySymbol.keys()]
     automatic=new Set(book.items.filter(i=>!i.imported&&i.symbol).slice(0,PAGE).map(i=>i.symbol))
     groups=new Map()
-    for(const i of book.items)groups.set(i.group,(groups.get(i.group)||0)+1)
+    for(const i of book.items)groups.set(productGroup(i),(groups.get(productGroup(i))||0)+1)
   }
   function resetView(){
     group='any';query='';page=0;state.filter='fav';state.sort='default'
@@ -42,6 +42,10 @@ export function createDesk(ui){
       }else if(legacy!==null){
         const v=JSON.parse(legacy)
         if(!Array.isArray(v)||v.length>LIMIT||v.some(s=>!validSymbol(s)))readonly=true
+        else initial=fromLegacy(v)
+      }else if(!mock()){
+        // Only an untouched device sees the preset. Never materialize it just by viewing.
+        initial=defaultBook()
       }
     }catch{readonly=true}
     apply(initial)
@@ -61,6 +65,7 @@ export function createDesk(ui){
   }
   function toggle(s){
     if(!validSymbol(s))return
+    if(book.items.some(i=>i.verifyName===true&&i.code===s))return toast('自选内有同码待核项，请先核对并移出后再添加')
     const remove=bySymbol.has(s)
     if(!remove&&book.items.length+book.holds.length>=LIMIT)return toast('已达到 '+LIMIT+' 项上限，原有内容保留')
     if(!remove&&book.holds.some(h=>h.options.some(i=>i.symbol===s)))return toast('此代码有异名冲突，请先到行情页确认')
@@ -81,13 +86,15 @@ export function createDesk(ui){
       <button ${action(act,index+1)} aria-label="${desc}下一页" ${index+1<pages?'':'disabled'}>${icon('right',16)}</button></div>`:''}
     </div>`
   }
-  const groupMatches=i=>group==='any'||group==='missing'&&!i.symbol||group==='latest'&&lastAdded.has(i.key)||group===i.group
+  const skipped=i=>i.preset===true&&!i.symbol
+  const groupMatches=i=>group==='any'||group==='missing'&&!i.symbol||group==='latest'&&lastAdded.has(i.key)||
+    group==='special'&&isSpecial(i)||group==='skipped'&&skipped(i)||group===productGroup(i)
   function visible(){
     const global=state.filter==='global'
     const key=query.toUpperCase()
     const source=global?UNIVERSE.map(legacyItem):book.items
     const filtered=global?source:source.filter(i=>(state.filter==='fav'||i.market===state.filter)&&groupMatches(i)&&
-      (!key||[i.code,i.name,i.symbol||'',i.symbol?nameOf(i.symbol,state.quotes):'',GROUPS[i.group]].some(n=>n.toUpperCase().includes(key))))
+      (!key||[i.code,originalCode(i),i.name,i.symbol||'',i.symbol?nameOf(i.symbol,state.quotes):'',GROUPS[productGroup(i)]].some(n=>n.toUpperCase().includes(key))))
     page=clamp(page,countPages(filtered.length,PAGE))
     const items=filtered.slice(PAGE*page,PAGE*(page+1))
     if(state.sort!=='default')items.sort((a,b)=>{
@@ -96,11 +103,13 @@ export function createDesk(ui){
     })
     return {global,items,total:filtered.length}
   }
-  const options=()=>{
+  const options=(special,omitted)=>{
     const unavailable=book.items.length-bySymbol.size
     const entries=[['any','全部类型',book.items.length],
       ...(lastAdded.size?[['latest','本次新增',book.items.filter(i=>lastAdded.has(i.key)).length]]:[]),
-      ...(unavailable?[['missing','待核 / 不可用',unavailable]]:[]),
+      ...(special?[['special','特殊项',special]]:[]),
+      ...(omitted?[['skipped','跳过报价',omitted]]:[]),
+      ...(unavailable>omitted?[['missing','待核 / 不可用',unavailable]]:[]),
       ...Object.entries(GROUPS).filter(([k])=>groups.has(k)).map(([k,v])=>[k,v,groups.get(k)])]
     if(!entries.some(([k])=>k===group))group='any'
     return entries.map(([k,v,n])=>`<option value="${k}" ${group===k?'selected':''}>${v} · ${n}</option>`).join('')
@@ -110,37 +119,53 @@ export function createDesk(ui){
     return `<div class="quote-row ${compact?'compact':'full'} local-row" style="--n:${Math.min(7,n)}">
       ${compact?'':ib('star','移出本地条目 '+i.code,'local-remove',idx,'saved')}
       <button class="local-row-body" ${action('local-info',idx)}>
-        <span class="symbol-cell"><strong>${html(itemName(i))}</strong><small><em>${GROUPS[i.group]}</em> ${html(i.code)}</small></span>
-        <span class="review-status">${i.group==='other'?'待核对':'行情不可用'} ${icon('right',14)}</span></button></div>`
+        <span class="symbol-cell"><strong>${i.verifyName?'名称待核':html(itemName(i))}</strong><small><em>${GROUPS[i.group]}</em> ${html(i.code)}</small></span>
+        <span class="review-status">${skipped(i)?'跳过报价':i.group==='other'?'待核对':'行情不可用'} ${icon('right',14)}</span></button></div>`
   }
   function info(n){
     const i=book.items[Number(n)]
     if(!i||i.symbol)return
-    modal('本地保留项',`<div class="copy"><div class="result local-detail">${html(itemName(i))}</div>
+    modal(skipped(i)?'跳过报价 · 已保留':'本地保留项',`<div class="copy"><div class="result local-detail">${i.verifyName?'清单名称待核 · ':''}${html(itemName(i))}</div>
       <p>${html(i.code)} · ${GROUPS[i.group]}</p><p>${html(i.reason)}。这条记录不会发送给行情源，也不会被用于计价或预警。</p>
-      <p>可在“导入记录”中查看原文。若需更正，可另行导入带市场前缀的代码。</p>
+      ${i.preset?'':'<p>可在“导入记录”中查看原文。若需更正，可另行导入带市场前缀的代码。</p>'}
       ${btn('移出自选','local-remove',n,'secondary','star')}</div>`)
   }
   function remove(n){
     const i=book.items[Number(n)]
     if(!i||i.symbol)return
-    modal('移出本地条目',`<div class="copy"><p>移出 ${html(itemName(i))}（${html(i.code)}）？导入原文仍可在记录中查看。</p>
+    modal('移出本地条目',`<div class="copy"><p>移出 ${html(itemName(i))}（${html(i.code)}）？${i.preset?'移出后不会自动补回。':'导入原文仍可在记录中查看。'}</p>
       <div class="form-actions">${btn('取消','dismiss')}${btn('确认移出','local-drop',n,'primary')}</div></div>`)
   }
   function drop(n){
     if(!book.items[Number(n)]||book.items[Number(n)].symbol)return
     try{save({...book,items:book.items.filter((_,i)=>i!==Number(n))})}catch(err){return toast(err.message)}
-    receipt='';dismiss();render();toast('已从自选移出，原文保留')
+    receipt='';dismiss();render();toast('已从自选移出')
+  }
+  function shortcuts(special,omitted){
+    const counts=[['special','特殊项',special],['leveraged','杠杆 ETF',groups.get('leveraged')],['skipped','跳过报价',omitted]]
+    const buttons=counts.filter(([, ,n])=>n).map(([id,title,n])=>
+      `<button ${action('quick-group',id)} aria-pressed="${group===id}">${title}<b>${n}</b></button>`).join('')
+    if(!buttons)return ''
+    return `<div class="preset-tools" aria-label="快捷分组">${buttons}</div>`
+  }
+  function groupHint(){
+    if(group==='leveraged')return 'YANG 为反向 3× ETF，WTID 为反向 3× ETN（交易所交易票据）。倍数按日计算。'
+    if(group==='special')return '指数可按需查询。点按跳过的条目查看原因。'
+    if(group==='skipped')return '已保留在自选中。点按条目查看跳过原因。'
+    return ''
   }
   function view(){
-    const opts=options()
+    const presets=book.items.some(i=>i.preset===true)
+    const special=presets?book.items.filter(isSpecial).length:0
+    const omitted=book.items.filter(skipped).length
+    const opts=options(special,omitted)
     const {items,total,global}=visible()
     const bulk=!mock()&&book.history.length>0
     const hasImported=!mock()&&items.some(i=>i.symbol&&!automatic.has(i.symbol))
     const badge=book.holds.length
-    const extra=mock()?'模拟自选单独保存':`本机自选 ${book.items.length.toLocaleString('en-US')} / 2,000${badge?' · '+badge+' 组待确认':''}`
+    const extra=mock()?'模拟自选单独保存':`${presets&&snapshot===null?'默认自选':'本机自选'} ${book.items.length.toLocaleString('en-US')} / 2,000${badge?' · '+badge+' 组待确认':''}`
     const controls=`<div class="watch-actions">${!mock()?btn('导入自选','import-open','','primary','importFile'):''}${btn('搜索','search','','secondary','search')}</div>`
-    const links=`<div class="watch-links">${bulk?link('导入记录','import-history','','book'):''}
+    const links=!bulk&&!badge?'':`<div class="watch-links">${bulk?link('导入记录','import-history','','book'):''}
       ${badge?`<button class="hold-link" ${action('review-open')}>${icon('alert',15)}同码异名 ${badge}</button>`:''}</div>`
     return sectionTitle('行情',extra,controls)+`
     ${readonly?'<div class="warning">自选存储异常，已暂停写入，原有内容不会覆盖。</div>':''}
@@ -150,15 +175,17 @@ export function createDesk(ui){
         ${tabs([['fav','自选'],['CN','沪深'],['US','美股'],['HK','港股'],['global','全球']],state.filter,'filter','flat')}
         ${btn(state.sort==='default'?'涨跌幅':state.sort==='desc'?'涨幅优先':'跌幅优先','sort','','subtle','sort')}
       </div>
-      ${!global&&(bulk||book.items.length>PAGE)?`<div class="list-controls">
+      ${!global&&(bulk||presets||book.items.length>PAGE)?`<div class="list-controls${presets?' with-presets':''}">
         <div class="watch-filter">
           <select aria-label="自选分组" id="watch-group">${opts}</select>
           <form id="watch-find" role="search" autocomplete="off">
             <input type="search" aria-label="在自选内查找" placeholder="代码或名称" maxlength="100" spellcheck="false" autocapitalize="off" value="${html(query)}">
             <button type="submit" aria-label="筛选自选">${icon('search',16)}</button>
           </form>${query?link('清除','find-clear','','close'):''}</div>${links}
+          ${presets&&state.filter==='fav'?shortcuts(special,omitted):''}
+          ${groupHint()?`<p class="group-hint">${groupHint()}</p>`:''}
         </div>`:''}
-      ${!global&&(bulk||total>PAGE)?`<div class="page-band">${paginate(page,total,PAGE,'watch-page','自选')}
+      ${!global&&(bulk||presets||total>PAGE)?`<div class="page-band">${paginate(page,total,PAGE,'watch-page','自选')}
         <div class="watch-note">${hasImported?'每页 20 项 · 仅查询公开代码 · 按本页排序':'每页 20 项 · 按本页排序'}</div>
         ${hasImported?`<button class="btn secondary lookup" ${action('query-page')} ${fetching?'disabled':''}>${icon('refresh',15)}${fetching?'查询中':'查本页'}</button>`:''}</div>`:''}
       <div class="row-list">${items.map((i,n)=>i.symbol?quoteRow(i.symbol,false,n):localRow(i,n)).join('')||placeholder('star','暂无匹配条目','可调整分组或筛选条件。',btn('查看全部','reset-list','','secondary','list'))}</div>
@@ -369,6 +396,7 @@ export function createDesk(ui){
     'import-preview':()=>preview(),'import-confirm':confirmImport,
     'preview-page':v=>{if(draft){draft.page=Number(v);displayPreview()}},
     'preview-tab':v=>{if(draft){draft.page=0;draft.tab=v;displayPreview()}},
+    'quick-group':v=>{const next=group===v?'any':v;resetView();group=next;showPage()},
     'watch-page':showPage,'query-page':requestPage,
     'close-receipt':()=>{receipt='';render()},
     'just-added':()=>{resetView();receipt='';group='latest';showPage()},

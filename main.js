@@ -6,7 +6,7 @@ import {gauge,spark,chartShell,drawChart} from './charts.js'
 import {resolveSource,MOCK,MOCK_DATE} from './providers.js'
 import {setPublicAccess} from './quotes.js'
 import {createDesk} from './watch-ui.js'
-import {GROUPS,LIMIT} from './watch.js'
+import {GROUPS,LIMIT,originalCode,productGroup,leveragedInfo} from './watch.js'
 
 const $=s=>document.querySelector(s)
 const main=$('#main'),sheet=$('#sheet')
@@ -84,7 +84,7 @@ const currentBook=()=>portfolio(state.lots,state.quotes,state.currency)
 const storeAlerts=()=>write(prefix()+'alerts',state.alerts)
 const safeList=(value,valid,max)=>Array.isArray(value)?value.filter(valid).slice(0,max):[]
 function loadLocal(){
-  desk.load(safeList(read(prefix()+'watch',defaults),validSymbol,LIMIT))
+  desk.load(safeList(read(prefix()+'watch',mock()?defaults:[]),validSymbol,LIMIT))
   state.alerts=safeList(read(prefix()+'alerts',[]),a=>validAlert(a)&&validId(a.id)&&typeof a.enabled==='boolean'&&validEvent(a.last)&&validEvent(a.observed)&&(a.value==null||finite(a.value))&&(a.hit==null||typeof a.hit==='boolean'),24)
   state.lots=mock()?provider().broker.readHoldings():safeList(read('real.lots',[]),l=>l&&validId(l.id)&&!checkLot(l)&&(l.type!=='quote'||l.end==null&&l.mark==null),40)
   state.currency=state.lots.some(l=>currencyOf(l.symbol)===state.currency)?state.currency:currencyOf(state.lots[0]?.symbol||'600519')
@@ -212,12 +212,13 @@ function favoriteButton(s){
 }
 function quoteRow(s,compact=true,i=0){
   const q=quote(s), cls=tone(q?.change),row=desk.record(s),waiting=desk.unqueried(s)
-  const kind=row?.imported?GROUPS[row.group]:MARKETS[marketOf(s)]
+  const kind=leveragedInfo(s)?GROUPS.leveraged:row?.imported?GROUPS[productGroup(row)]:MARKETS[marketOf(s)]
+  const shown=row?.preset?originalCode(row):codeOf(s)
   const title=row?.imported&&row.name?html(row.name):label(s)
   return `<div class="quote-row ${compact?'compact':'full'}" style="--n:${Math.min(i,7)}">
     ${compact?'':favoriteButton(s)}
     <button class="quote-info" ${action('go-k',s)}>
-      <span class="symbol-cell"><strong>${title}</strong><small><em>${kind}</em> ${codeOf(s)}</small></span>
+      <span class="symbol-cell"><strong>${title}</strong><small><em${leveragedInfo(s)?' class="leveraged-tag"':''}>${kind}</em> ${html(shown)}</small></span>
       ${compact?'':`<span class="wide-only"><b>${venue(s)}</b><small>${waiting?'本地自选 · 按需查询':html(q?.source||'数据不可用')+' · '+html(q?.delay||'—')}</small></span>`}
       <span class="quote-price"><b class="number">${num(q?.price)}</b><small>${q?dateTime(q):waiting?'未查询':state.loading?'读取中':'数据不可用'}</small></span>
       <span class="pct-cell ${cls}">${pct(q?.change)}</span>
@@ -245,9 +246,10 @@ function kPage(){
   const samples=rows.slice(intra?0:-state.limit)
   const delta=q&&finite(q.previous)?q.price-q.previous:null
   const title=`<div class="instrument"><button class="instrument-btn" ${action('search')}>
-    <h1>${label(s)}</h1>${icon('down',17)}</button>${favoriteButton(s)}</div>`
+    <h1>${html(desk.record(s)?.name||nameOf(s,state.quotes))}</h1>${icon('down',17)}</button>${favoriteButton(s)}</div>`
   return sectionTitle(title,`${codeOf(s)} · ${MARKETS[marketOf(s)]} · ${currencyOf(s)} · ${venue(s)}${marketOf(s)==='CRYPTO'?' · 24 小时涨跌':''}`,btn('设预警','alert',s,'secondary','alerts'))+
   `<div class="detail-grid"><section class="card chart-card">
+    ${leveragedInfo(s)?`<p class="product-note">${leveragedInfo(s)}</p>`:''}
     <div class="price-head"><div><strong class="quote-big number">${num(q?.price)}</strong>
       <div class="change-line ${tone(q?.change)}">${signed(delta)} <b>${pct(q?.change)}</b></div></div>
       <div class="ohlc">${[['今开',q?.open],['昨收',q?.previous],['最高',q?.high],['最低',q?.low]].map(([name,v])=>
@@ -508,10 +510,11 @@ function searchDialog(){
   updateResults('')
 }
 function matches(term){
-  const key=normalize(term)
-  const common=[...new Set([...state.watch,...Object.keys(NAMES),...UNIVERSE])]
+  const raw=String(term).trim().toUpperCase()
+  const key=['1B0688','000688.SH','SH000688','科创50'].includes(raw)?'STAR50':raw==='399006'?'CHINEXT':normalize(term)
+  const common=[...new Set([...state.watch,...Object.keys(NAMES),...UNIVERSE,'STAR50'])]
   const found=common.filter(s=>s.includes(key)||codeOf(s).includes(key)||nameOf(s,state.quotes).toUpperCase().includes(key)||desk.record(s)?.name.toUpperCase().includes(key))
-  if(key&&validSymbol(key)&&!found.includes(key))found.unshift(key)
+  if(key&&key!=='BRNOW'&&key!=='000688'&&validSymbol(key)&&!found.includes(key))found.unshift(key)
   if(found.includes(key))found.sort((a,b)=>a===key?-1:b===key?1:0)
   return found
 }

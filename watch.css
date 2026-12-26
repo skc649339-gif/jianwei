@@ -223,3 +223,32 @@
  .preview-dialog .modal-foot{margin-top:2px}
  .preview-dialog .review-callout{padding:6px}
 }
+
+/* Shortcuts are local filters. They never initiate market requests. */
+.preset-tools{display:flex;gap:8px;flex:1 0 100%;padding-top:2px}
+.preset-tools button{min-height:38px;corner-shape:superellipse(1.25);padding:0 13px;color:var(--text2);border:1px solid var(--line);background:var(--inset);border-radius:var(--inner);font-size:13px;white-space:nowrap}
+.preset-tools button b{font-weight:600;color:var(--ice)}
+.preset-tools button[data-val=skipped] b{color:var(--amber)}
+.preset-tools button[aria-pressed=true]{border-color:#327699;background:#14334a;color:var(--blue2)}
+.group-hint,.product-note{flex-basis:100%;font-size:13px;line-height:1.6;color:var(--text2)}
+.product-note{color:var(--amber);margin-bottom:10px}
+.symbol-cell small em.leveraged-tag{color:var(--amber);background:#352c20}
+@media (max-width:560px){
+ .preset-tools{gap:6px}
+ .preset-tools button{flex:1;padding:0 3px;gap:4px;font-size:12px}
+ .group-hint,.product-note{font-size:12px}
+}
+@media (max-width:370px){
+ .preset-tools button{font-size:11px}
+ .full .symbol-cell small em.leveraged-tag{display:inline;padding:1px 2px;margin-right:1px;font-size:9px}
+}
+.quotes-table .list-controls.with-presets{flex-wrap:wrap}
+@media (min-width:670px){
+ .with-presets .watch-filter{flex:1 1 310px}
+ .with-presets .preset-tools{flex:0 1 auto;padding-top:0}
+ .with-presets .watch-links:empty{display:none}
+}
+@media (max-height:660px) and (orientation:landscape){
+ .preset-tools{padding-top:0}
+ .preset-tools button{min-height:32px;font-size:12px}
+}

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://qt.gtimg.cn https://web.ifzq.gtimg.cn https://push2.eastmoney.com https://push2his.eastmoney.com https://api.coingecko.com https://api.openai.com/v1/responses https://api.openai.com/v1/models/gpt-6.2-sol https://api.openai.com/v1/models/gpt-6.3-astra; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="application-version" content="r6.1-8abfe6a877d0">
+  <meta name="theme-color" content="#090f18">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="见微">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="在本设备查看市场、图表与手填持仓。仅供分析，不构成投资建议。">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <link rel="stylesheet" href="./assets/r6.1-8abfe6a877d0/theme.css">
+  <link rel="stylesheet" href="./assets/r6.1-8abfe6a877d0/watch.css">
+  <link rel="stylesheet" href="./assets/r6.1-8abfe6a877d0/daily.css">
+  <link rel="stylesheet" href="./assets/r6.1-8abfe6a877d0/ai.css">
+  <title>见微 · 量化终端</title>
+</head>
+<body>
+  <a class="skip" href="#main">跳至正文</a>
+  <header id="top"></header>
+  <main id="main" tabindex="-1"><section class="boot"><img src="./mark.svg" width="48" height="48" alt="">正在打开见微…</section></main>
+  <nav id="nav" aria-label="主导航"></nav>
+  <footer id="foot">仅供分析，不构成投资建议</footer>
+  <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+  <div role="status" aria-live="polite" id="toast"></div>
+  <noscript>请启用 JavaScript 以运行量化终端。</noscript>
+  <script type="module" src="./assets/r6.1-8abfe6a877d0/main.js"></script>
+</body>
+</html>
